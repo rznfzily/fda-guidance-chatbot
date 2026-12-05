@@ -1,18 +1,18 @@
 """
-FDA Guidance Scraper v2
+FDA Guidance Scraper
 
 Reads the website's own table. Metadata is the table's text as shown: Summary (title), Issue Date,
 FDA Organization, Topic, Guidance Status and Open for Comment. Nothing is inferred or parsed.
 - Rows whose Summary contains "withdrawn" (or withdraw/withdrawal) are dropped.
 - Document column is a PDF  -> source_type "pdf", pdf_url taken from that link.
 - Document column is blank  -> source_type "html", pdf_url null; the Summary link is kept in
-                               landing_page_url and 2_ingest_pdfs.py reads the page text.
+                               landing_page_url and ingest_documents.py reads the page text.
 - Anything else (e.g. XLSX) is listed as a failure.
 
 No document content is fetched here, only metadata and links.
 
-Output: data/fda_guidance_metadata_v2.json (the original metadata file is not touched).
-Usage:  python scripts/1_scrape_metadata_v2.py [--visible]
+Output: data/fda_guidance_metadata.json.
+Usage:  python scripts/scrape_metadata.py [--visible]
 """
 
 import csv
@@ -32,8 +32,8 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_FILE = REPO_ROOT / "data" / "fda_guidance_metadata_v2.json"
-FAILURES_CSV = REPO_ROOT / "data" / "scrape_failures_v2.csv"
+OUTPUT_FILE = REPO_ROOT / "data" / "fda_guidance_metadata.json"
+FAILURES_CSV = REPO_ROOT / "data" / "scrape_failures.csv"
 
 WITHDRAWN_RE = re.compile(r"withdr", re.IGNORECASE)
 
@@ -175,7 +175,7 @@ def build_record(cells, title, landing_url, pdf_url):
 def main():
     headless = "--visible" not in sys.argv
     print("=" * 70)
-    print("FDA Guidance Scraper v2")
+    print("FDA Guidance Scraper")
     print("=" * 70)
 
     driver = setup_driver(headless)

@@ -2,16 +2,16 @@
 FDA Guidance Incremental Update
 
 Adds guidances that are in the scraped metadata but not yet in Milvus, without dropping anything:
-1. (optional, --scrape) re-run 1_scrape_metadata_v2.py to refresh data/fda_guidance_metadata_v2.json
+1. (optional, --scrape) re-run scrape_metadata.py to refresh data/fda_guidance_metadata.json
 2. list the `source` of every chunk already in the collection; a record is new if its source is missing
-3. ingest the new records with the same logic as 2_ingest_pdfs.py (PDF or page text, parent/child chunks)
+3. ingest the new records with the same logic as ingest_documents.py (PDF or page text, parent/child chunks)
 4. embed and append their chunks to Milvus (the BM25 vector is computed by Milvus on insert)
-5. append the chunks to data/documents.pkl so a later full re-upload with 3_upload_milvus.py keeps them
+5. append the chunks to data/documents.pkl so a later full re-upload with upload_milvus.py keeps them
 
 Only new records are detected. A guidance whose content changed under the same link, or one FDA has since
 withdrawn, is not updated or removed.
 
-Usage:  python scripts/update_fda.py [--scrape] [--dry-run] [--limit N] [--collection NAME] [--docs PATH]
+Usage:  python scripts/update_collection.py [--scrape] [--dry-run] [--limit N] [--collection NAME] [--docs PATH]
 """
 
 import argparse
@@ -44,8 +44,8 @@ def load_script(name: str, filename: str):
     return module
 
 
-ingest = load_script("ingest_pdfs", "2_ingest_pdfs.py")
-upload = load_script("upload_milvus", "3_upload_milvus.py")
+ingest = load_script("ingest_pdfs", "ingest_documents.py")
+upload = load_script("upload_milvus", "upload_milvus.py")
 
 
 def indexed_sources(client: MilvusClient, collection: str) -> set:
@@ -66,7 +66,7 @@ def indexed_sources(client: MilvusClient, collection: str) -> set:
 
 def main():
     parser = argparse.ArgumentParser(description="Add guidances that are not yet in Milvus")
-    parser.add_argument("--scrape", action="store_true", help="Re-run 1_scrape_metadata_v2.py first")
+    parser.add_argument("--scrape", action="store_true", help="Re-run scrape_metadata.py first")
     parser.add_argument("--dry-run", action="store_true", help="List the new guidances and stop")
     parser.add_argument("--limit", type=int, default=None, help="Ingest at most N new guidances (for test runs)")
     parser.add_argument("--collection", default=None,
@@ -80,8 +80,8 @@ def main():
     print("=" * 70)
 
     if args.scrape:
-        print("\n🔍 Refreshing metadata with 1_scrape_metadata_v2.py ...")
-        subprocess.run([sys.executable, str(SCRIPTS_DIR / "1_scrape_metadata_v2.py")], check=True)
+        print("\n🔍 Refreshing metadata with scrape_metadata.py ...")
+        subprocess.run([sys.executable, str(SCRIPTS_DIR / "scrape_metadata.py")], check=True)
 
     guidances = ingest.load_guidance_metadata()
 
@@ -97,7 +97,7 @@ def main():
 
     client = MilvusClient(**connection_args)
     if not client.has_collection(collection):
-        print(f"\n❌ Collection '{collection}' does not exist. Run scripts/3_upload_milvus.py first.")
+        print(f"\n❌ Collection '{collection}' does not exist. Run scripts/upload_milvus.py first.")
         return
 
     print(f"\n📋 Reading the documents already in '{collection}' ...")
@@ -125,7 +125,7 @@ def main():
 
     embeddings = make_embeddings()
 
-    # Same field layout as 3_upload_milvus.py. The collection and its indexes already exist.
+    # Same field layout as upload_milvus.py. The collection and its indexes already exist.
     # langchain-milvus reads the collection through the ORM API, which pymilvus 2.6 no longer
     # registers for a MilvusClient, so register the connection under the client's alias first.
     connections.connect(alias=MilvusClient(**connection_args)._using, **connection_args)

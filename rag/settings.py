@@ -43,7 +43,7 @@ EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "azure" if LLM_PROVIDER == 
 if EMBEDDING_PROVIDER not in ("openai", "azure"):
     raise ValueError(f"EMBEDDING_PROVIDER must be openai or azure (got '{EMBEDDING_PROVIDER}')")
 
-# Embedding model (3,072-dimension vectors). Must match what scripts/3_upload_milvus.py used. For Azure this is
+# Embedding model (3,072-dimension vectors). Must match what scripts/upload_milvus.py used. For Azure this is
 # the deployment name.
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-large")
 

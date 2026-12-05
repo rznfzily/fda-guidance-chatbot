@@ -6,7 +6,7 @@ Processes FDA guidance documents WITHOUT downloading PDFs to disk.
 - Page-text documents (blank Document column) are read from their FDA Summary page
 - Builds parent/child chunks and saves them to data/documents.pkl
 
-Nothing is sent to Milvus here. Run 3_upload_milvus.py afterwards to embed and upload.
+Nothing is sent to Milvus here. Run upload_milvus.py afterwards to embed and upload.
 """
 
 import argparse
@@ -32,9 +32,9 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-# Paths (metadata comes from scripts/1_scrape_metadata_v2.py)
+# Paths (metadata comes from scripts/scrape_metadata.py)
 REPO_ROOT = Path(__file__).resolve().parent.parent
-METADATA_FILE = REPO_ROOT / "data" / "fda_guidance_metadata_v2.json"
+METADATA_FILE = REPO_ROOT / "data" / "fda_guidance_metadata.json"
 DATA_DIR = REPO_ROOT / "data"
 
 # Processing settings - Parent-Child Pattern
@@ -51,7 +51,7 @@ def load_guidance_metadata() -> List[Dict]:
     if not METADATA_FILE.exists():
         raise FileNotFoundError(
             f"Metadata file not found: {METADATA_FILE}\n"
-            f"Run 'python scripts/1_scrape_metadata_v2.py' first to generate it."
+            f"Run 'python scripts/scrape_metadata.py' first to generate it."
         )
 
     with open(METADATA_FILE, 'r', encoding='utf-8') as f:
@@ -521,14 +521,14 @@ def main():
         if failed_docs:
             save_failure_report(failed_docs)
 
-        # Save chunks; 3_upload_milvus.py embeds and uploads them
+        # Save chunks; upload_milvus.py embeds and uploads them
         save_documents_for_bm25(all_chunks, args.output)
 
         print("\n" + "=" * 70)
         print("✅ Ingestion Complete!")
         print("=" * 70)
         print(f"Total chunks: {len(all_chunks)}")
-        print(f"\nNext step: Run 'python scripts/3_upload_milvus.py --docs {args.output}' to embed and upload to Milvus")
+        print(f"\nNext step: Run 'python scripts/upload_milvus.py --docs {args.output}' to embed and upload to Milvus")
 
     except Exception as e:
         print(f"\n❌ Ingestion failed: {e}")

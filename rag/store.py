@@ -1,7 +1,7 @@
 """
 The Milvus connection and what the guidance collection looks like.
 
-The collection is created by `scripts/3_upload_milvus.py`. Each row is one small "child" chunk of a guidance
+The collection is created by `scripts/upload_milvus.py`. Each row is one small "child" chunk of a guidance
 document with:
 
     text        the chunk text (a title line plus up to 700 characters)
@@ -26,7 +26,7 @@ milvus = MilvusClient(
 )
 if not milvus.has_collection(settings.COLLECTION_NAME):
     raise RuntimeError(
-        f"Milvus collection '{settings.COLLECTION_NAME}' does not exist. Run scripts/3_upload_milvus.py first."
+        f"Milvus collection '{settings.COLLECTION_NAME}' does not exist. Run scripts/upload_milvus.py first."
     )
 milvus.load_collection(settings.COLLECTION_NAME)
 

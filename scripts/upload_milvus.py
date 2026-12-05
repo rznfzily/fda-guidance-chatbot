@@ -16,7 +16,7 @@ from langchain_milvus import Milvus, BM25BuiltInFunction
 from pymilvus import connections
 from langchain_core.documents import Document
 
-# The repo root must be importable when run as scripts/3_upload_milvus.py
+# The repo root must be importable when run as scripts/upload_milvus.py
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 from rag.embeddings import make_embeddings
@@ -52,7 +52,7 @@ def simplify_metadata(doc):
 
 def main():
     parser = argparse.ArgumentParser(description="Embed chunks and upload them to Milvus (drops the target collection first)")
-    parser.add_argument("--docs", type=Path, default=DOCS_PATH, help="Chunks pickle written by 2_ingest_pdfs.py")
+    parser.add_argument("--docs", type=Path, default=DOCS_PATH, help="Chunks pickle written by ingest_documents.py")
     parser.add_argument("--collection", default=None,
                         help="Target collection; overrides MILVUS_COLLECTION from .env (use for test runs)")
     args = parser.parse_args()
