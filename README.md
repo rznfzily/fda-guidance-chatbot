@@ -32,18 +32,6 @@
 
 The chatbot answers questions about FDA guidance documents using only their text. Documents are never stored on disk: PDFs are streamed from FDA URLs and read in memory, and web-page guidances are read from their FDA page.
 
-### Key Features
-
-- **Parent/child chunking** - small chunks (700 characters) are searched, the larger parent chunks (2,400 characters) they came from are sent to the LLM.
-- **Hybrid search** - every chunk has a dense embedding and a BM25 keyword vector (computed by Milvus), merged by reciprocal rank fusion. Exact terms such as `21 CFR 314.50` or `E14` match as well as meaning does.
-- **Reranking (optional)** - a local cross-encoder re-scores the merged candidates against the question.
-- **Planner** - one LLM call per question routes small talk to a direct reply, rewrites follow-ups into standalone questions, splits multi-part questions into up to 3 searches, and extracts filters the user states (FDA center, issue year range, Final/Draft).
-- **Relevance gate** - if nothing relevant is found the LLM is not called and the user is told the information isn't available.
-- **Streaming and citations** - answers stream over SSE with numbered citations `[1]`, `[2]` and the source documents.
-- **Confidence score** - a 0-100 retrieval-quality score returned with every answer.
-- **Pluggable models** - OpenAI (or any OpenAI-compatible server), Azure OpenAI, or AWS Bedrock for the chat model.
-- **Failure reports** - every ingestion run lists the documents that could not be processed, with a reason.
-
 ### Coverage
 
 Figures from one full run (they change whenever FDA publishes guidance or you re-run the pipeline):
@@ -73,7 +61,6 @@ pip install -r requirements.txt
 cp .env.example .env                                  # then fill in your keys and Milvus connection
 ```
 
-`.env` is git-ignored. Never commit it or bake it into an image. See [Configuration](#configuration) for every setting.
 
 ### Complete Workflow (in order)
 
@@ -179,10 +166,6 @@ Created by `scripts/upload_milvus.py`: a dense `vector` (HNSW index, inner-produ
 | Consistency | up to 15 | `15 x (1 - 2 x standard deviation)` of the scores, never below 0 |
 | Content sufficiency | up to 10 | 10 for 2,000+ characters, 7.5 for 1,000+, 5 for 500+, otherwise 2.5 |
 
-Off-topic questions still return full-looking chunks, so the last three factors are scaled down to zero as the average similarity falls from 0.5 to 0.2.
-
-**Example:** scores `0.89, 0.87, 0.85, 0.83, 0.81` (average 0.85), five chunks, more than 2,000 characters: 50 + 25 + about 14 + 10 = about 99.
-
 | Score | Interpretation |
 |---|---|
 | 90-100 | Strong match, consistent results |
@@ -192,81 +175,6 @@ Off-topic questions still return full-looking chunks, so the last three factors 
 | 0-39 | Poor match, consider rephrasing |
 
 These ranges are guidance for reading the number, not calibrated probabilities.
-
----
-
-## Failure Reporting
-
-After each ingestion run, the failures are written to `data/ingestion_failures.csv` and `.json`. The CSV columns are `title, fda_organization, issue_date, topic, url, guidance_status, error_type, error_detail`.
-
-| Error type | Meaning | Likely cause / action |
-|---|---|---|
-| Invalid PDF (HTML page returned) | The link returned HTML, not a PDF | Withdrawn, moved or needs login; verify manually |
-| No text extracted (empty or image-only) | Nothing could be read | Scanned PDF or empty page; needs OCR |
-| PDF stream error | The PDF stream ended unexpectedly | Incomplete download; retry |
-| Corrupt PDF (EOF marker missing) | Invalid PDF structure | Damaged file; retry or contact FDA |
-| Network timeout | Connection timed out | Retry |
-| Page load error | A web-page guidance could not be loaded | Often HTTP 403; retried with backoff, then reported |
-| Page body not found | The page layout was not recognised | FDA page structure changed |
-| Other error | Unclassified | Investigate manually |
-
-Records the scraper itself could not use (for example a spreadsheet instead of a document) are listed in `data/scrape_failures.csv`.
-
----
-
-## API Endpoints
-
-### Health
-```
-GET /api/health   ->   {"status": "healthy", "service": "FDA Guidance Chatbot"}
-```
-Use this path for Docker and load-balancer health checks.
-
-### Non-streaming query
-```
-POST /api/query
-{"question": "What are the requirements for bioequivalence studies?", "history": []}
-```
-Response:
-```json
-{
-  "answer": "According to FDA guidance ... [1]",
-  "sources": [
-    {"content": "...", "source": "https://www.fda.gov/media/.../download",
-     "metadata": {"title": "...", "issue_date": "08/03/2021", "issue_year": 2021,
-                  "fda_organization": "Center for Drug Evaluation and Research",
-                  "guidance_status": "Draft", "source_type": "pdf", "topic": "..."}}
-  ],
-  "confidence": 87.5,
-  "filters": "CDER, since 2022"
-}
-```
-`filters` is `null` unless the planner applied filters that returned relevant results.
-
-### Streaming chat (SSE)
-```
-POST /api/chat
-{"question": "CDER final guidance since 2022 about QT studies", "history": []}
-```
-Events, in order:
-```
-data: {"type": "filters", "description": "CDER, since 2022, Final"}   (only if filters were applied)
-data: {"type": "token", "content": "An"}                              (repeated)
-data: {"type": "sources", "sources": [...]}
-data: {"type": "confidence", "score": 82.3}
-data: {"type": "done"}
-```
-On failure the stream sends `{"type": "error", "message": ...}`. To watch tokens arrive live, use `curl -N -X POST http://localhost:8000/api/chat -H "Content-Type: application/json" --data @body.json` (the Swagger page shows the whole stream only after it finishes).
-
-### Follow-up questions
-```
-POST /api/followup
-{"question": "...", "answer": "...", "sources": [...]}   ->   {"questions": ["...", "...", "..."]}
-```
-
-### Security
-
-**The API has no authentication.** Anyone who can reach it can spend your LLM and embedding budget. Do not expose it to the public internet as is: put it behind an authenticating proxy, API gateway or private network. The API does not enable CORS, so a browser page on another origin cannot call it directly; serve your front end from the same origin through a reverse proxy, or add FastAPI's `CORSMiddleware` yourself.
 
 ---
 
@@ -334,45 +242,6 @@ Notes:
 - Do not pass host file paths from `.env` (for example `SSL_CERT_FILE=C:\...`) into the container. Behind a TLS-inspecting proxy, mount your CA bundle and point both variables at the mounted path: `-v /path/ca.pem:/etc/ssl/custom-ca.pem:ro -e SSL_CERT_FILE=/etc/ssl/custom-ca.pem -e REQUESTS_CA_BUNDLE=/etc/ssl/custom-ca.pem`. On Windows Git Bash, prefix the command with `MSYS_NO_PATHCONV=1`.
 - The container only queries Milvus, so restart it (not rebuild it) after loading more documents.
 
----
-
-## Deploying to AWS (ECR and ECS Fargate)
-
-Every release follows the same four steps: build the image, test it locally, push it to ECR with a **new** version tag (`v1`, `v2`, ... so you can roll back), then point ECS at the new tag. Replace the placeholders below.
-
-```bash
-# one-time: create the repository
-aws ecr create-repository --repository-name fda-chatbot --region <region>
-
-# log in (expires after about 12 hours)
-aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com
-
-docker tag fda-chatbot:latest <account>.dkr.ecr.<region>.amazonaws.com/fda-chatbot:<new-tag>
-docker push <account>.dkr.ecr.<region>.amazonaws.com/fda-chatbot:<new-tag>
-```
-
-ECS does not redeploy just because a new image was pushed. Register a new task definition revision that points at the new tag, then update the service:
-
-```bash
-aws ecs describe-task-definition --task-definition <family> --query taskDefinition --region <region> > taskdef.json
-# edit "image" to the new tag and delete the read-only fields:
-# taskDefinitionArn, revision, status, requiresAttributes, compatibilities, registeredAt, registeredBy
-aws ecs register-task-definition --cli-input-json file://taskdef.json --region <region>
-aws ecs update-service --cluster <cluster> --service <service> --task-definition <family> --force-new-deployment --region <region>
-```
-
-Using the family name without a revision picks the latest revision. To roll back, repeat with the previous tag.
-
-### What the task definition must provide
-
-- **Config and secrets:** `.env` is not in the image. Set `LLM_PROVIDER`, `LLM_MODEL`, `EMBEDDING_MODEL`, `MILVUS_*` and the other variables as environment entries, and take secrets (`OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`, `MILVUS_PASSWORD`) from Secrets Manager or SSM Parameter Store. Do not set `RERANKER_MODEL` (the image contains the model it was built with); set `USE_RERANKING=true` to use the reranker. For Bedrock, give the task an IAM role with `bedrock:InvokeModel*` instead of access keys.
-- **Startup is slow and fails hard:** importing `rag.answer` builds the model clients (so missing credentials fail immediately), connects to Milvus and requires the collection to exist, and loads the reranker. If any of these fail the process exits. ECS ignores the Dockerfile `HEALTHCHECK`: define `healthCheck` in the task definition with `startPeriod` of at least 300 s, and use `/api/health` as the load balancer health check path.
-- **Network:** the task must reach `MILVUS_HOST` and your model endpoint from its subnets and security groups.
-- **Port and logs:** container port 8000, `awslogs` log driver.
-- **Task size:** PyTorch and the reranker need memory. Start with at least 2 vCPU and 4 GB and check CloudWatch; the real requirement has not been measured. The Dockerfile steps for CPU-only PyTorch and the baked-in model are lightly tested.
-- **Authentication:** the API has none (see [Security](#security)); put it behind an authenticating load balancer or gateway.
-
-New environment variables and secrets must also be added to the task definition; editing `.env` only affects local runs. The code is copied into the image at build time, so any change to the code, `requirements.txt` or the Dockerfile needs a new build and tag.
 
 ---
 
@@ -428,61 +297,6 @@ It only detects **new** records. A guidance whose content changed under the same
 
 ---
 
-## Development and Tests
-
-```bash
-pip install pytest
-python -m pytest -q
-```
-
-The tests cover the filter allow-lists and Milvus expression builder, the confidence score and the chunking/cleaning logic. They need no network, Milvus or model credentials; the same suite runs in GitHub Actions. Retrieval, the planner and the LLM calls are not covered; a set of 20-30 real questions with expected documents would be the next step for measuring changes to the planner, reranker or chunk sizes.
-
-For local development run `uvicorn fda_api_main:app --reload` (or `start_server.ps1`); the Dockerfile `CMD` has no `--reload` and is the production command.
-
----
-
-## Troubleshooting
-
-**The API will not start: missing API key / "collection does not exist"**
-Check the credentials for your `LLM_PROVIDER` and `EMBEDDING_PROVIDER`, run `scripts/upload_milvus.py`, and check `MILVUS_COLLECTION`.
-
-**Milvus permission denied** (`PrivilegeDescribeCollection: permission deny ...`)
-`MILVUS_DB_NAME` must be the database your user has access to, not `default`.
-
-**Every question answers "I don't have information about that"**
-Check that the collection has data, that `MILVUS_COLLECTION` matches it, and that `EMBEDDING_MODEL` is the model the collection was built with. If the question is on-topic, look at the sources and confidence; `MIN_RELEVANCE` (default 0.35) can be lowered.
-
-**Startup is slow / "unauthenticated requests to the HF Hub"**
-The reranker contacts the Hugging Face Hub on each start. Once the model is cached, set `HF_HUB_OFFLINE=1`. If the model cannot be loaded, the service logs a warning and runs without reranking (the log says `Reranking: off`). In Docker the usual cause is a runtime `RERANKER_MODEL` that differs from the baked-in model, or a stray space in `HF_HUB_OFFLINE`; check with `docker exec fda-chatbot printenv HF_HUB_OFFLINE`.
-
-**Container exits with `CERTIFICATE_VERIFY_FAILED`**
-A proxy re-signs TLS traffic, or `SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE` in `.env` point at a host path that does not exist in the container. See [Docker](#docker).
-
-**Build fails at `pip install torch`**
-A download error from `download.pytorch.org`, usually a slow connection. Run the build again: finished steps are cached and the pip commands use long timeouts and retries.
-
-**Build fails with `ResolutionImpossible` or the app breaks after a rebuild**
-Unpinned packages can pick up a release that conflicts with another or changed behavior. Pin the offending package in `requirements.txt`.
-
-**Port 8000 already in use**
-Stop the other server first (`netstat -ano | findstr :8000` on Windows, `lsof -i :8000` elsewhere).
-
-**Push to ECR is denied**
-The ECR login has expired; repeat the `aws ecr get-login-password ...` command.
-
-**Scraping problems**
-Selenium cannot load the table: check that Chrome is installed and the FDA site is reachable, and run with `--visible` to watch it. If a page layout changed, the CSS selectors in `scrape_metadata.py` need updating.
-
-**Ingestion problems**
-- *HTTP 403 on web pages*: retried with backoff; persistent ones appear in the failure report.
-- *"No text extracted"*: image-only PDFs or empty pages; they need OCR to be included.
-- *Takes hours*: expected (4-6 hours for the full set); there is no resume, so keep the machine awake and connected.
-
-**Low confidence scores**
-The question may be too vague. Check the returned sources to see why.
-
----
-
 ## Technology Stack
 
 | Component | Technology |
@@ -495,21 +309,3 @@ The question may be too vague. Check the returned sources to see why.
 | Text splitting / clients | LangChain (`RecursiveCharacterTextSplitter`, OpenAI clients) |
 | PDF / web extraction | pypdf, requests |
 | Scraping | Selenium and Chrome |
-
----
-
-## Limitations and Ideas
-
-- Test coverage is small and there is no retrieval evaluation set.
-- Image-only PDFs (57 documents on the first run) are not ingested; OCR would be needed.
-- Chunks do not follow document headings, so they carry no section name.
-- Only new records are detected by `update_collection.py`.
-- The API has no authentication.
-- Planner and answer are separate LLM calls; the planner adds latency to every question by default.
-- Ideas: OCR for scanned PDFs, section-aware chunking, a web UI, an evaluation set, a retrieval agent for list/count questions (a prototype was tried and removed).
-
----
-
-## License
-
-MIT, see [LICENSE](LICENSE). FDA guidance documents are U.S. government publications; this repository contains only code, not their content.
