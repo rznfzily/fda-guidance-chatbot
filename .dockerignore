@@ -26,7 +26,6 @@ logs/
 scripts/
 tests/
 .github/
-.claude/
 
 # Development files
 .git/

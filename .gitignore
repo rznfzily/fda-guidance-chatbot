@@ -25,10 +25,6 @@ logs/
 *.pem
 *.key
 
-# Local tooling and notes
-.claude/
-CLAUDE.md
-
 # IDE
 .vscode/
 .idea/
