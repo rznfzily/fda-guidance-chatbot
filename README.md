@@ -6,41 +6,9 @@
 
 ---
 
-## Table of Contents
-
-1. [Overview](#overview)
-2. [Quick Start](#quick-start)
-3. [How a Question Is Answered](#how-a-question-is-answered)
-4. [Ingestion and Chunking](#ingestion-and-chunking)
-5. [Confidence Scoring](#confidence-scoring)
-6. [Failure Reporting](#failure-reporting)
-7. [API Endpoints](#api-endpoints)
-8. [Configuration](#configuration)
-9. [Docker](#docker)
-10. [Deploying to AWS (ECR and ECS Fargate)](#deploying-to-aws-ecr-and-ecs-fargate)
-11. [Project Structure](#project-structure)
-12. [Keeping the Data Up to Date](#keeping-the-data-up-to-date)
-13. [Development and Tests](#development-and-tests)
-14. [Troubleshooting](#troubleshooting)
-15. [Technology Stack](#technology-stack)
-16. [Limitations and Ideas](#limitations-and-ideas)
-17. [License](#license)
-
----
-
 ## Overview
 
 The chatbot answers questions about FDA guidance documents using only their text. Documents are never stored on disk: PDFs are streamed from FDA URLs and read in memory, and web-page guidances are read from their FDA page.
-
-### Coverage
-
-Figures from one full run (they change whenever FDA publishes guidance or you re-run the pipeline):
-
-- **2,726 guidance records** in the scraped metadata (2,232 PDFs and 494 web pages; withdrawn guidances are skipped).
-- **2,659 documents ingested** on the first full run, producing **210,797 chunks**. 67 failed because no text could be extracted; `--missing-only` recovers 10 of them (very short text), and the other 57 are image-only PDFs or empty pages that would need OCR.
-- Documents are labelled with the issue date, FDA organization, topic and guidance status exactly as shown in the FDA table.
-
----
 
 ## Quick Start
 
@@ -60,7 +28,6 @@ python -m venv .venv && source .venv/bin/activate     # or: conda create -n chat
 pip install -r requirements.txt
 cp .env.example .env                                  # then fill in your keys and Milvus connection
 ```
-
 
 ### Complete Workflow (in order)
 
@@ -178,36 +145,6 @@ These ranges are guidance for reading the number, not calibrated probabilities.
 
 ---
 
-## Configuration
-
-Settings come from environment variables, normally a `.env` file in the project root (loaded with `override=True`, so `.env` wins over the shell). `.env.example` lists them all. Only the model credentials and the Milvus connection are required.
-
-| Setting | Default | Purpose |
-|---|---|---|
-| `LLM_PROVIDER` | `openai` | Chat model provider: `openai`, `azure` or `bedrock` |
-| `LLM_MODEL` | `gpt-4.1-nano` | Model name (OpenAI), deployment name (Azure) or model / inference-profile id (Bedrock) |
-| `EMBEDDING_PROVIDER` | same as `LLM_PROVIDER`, `openai` for Bedrock | `openai` or `azure` |
-| `EMBEDDING_MODEL` | `text-embedding-3-large` | Embedding model or Azure deployment (3,072 dimensions). Must match what built the collection |
-| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | - | OpenAI credentials; the base URL is optional (OpenAI-compatible servers) |
-| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION` | - / - / `2024-10-21` | Azure OpenAI connection |
-| `AWS_REGION` | `us-east-1` | Bedrock region; credentials come from the standard AWS chain (env vars, profile, IAM role) |
-| `MILVUS_HOST`, `MILVUS_PORT`, `MILVUS_USER`, `MILVUS_PASSWORD`, `MILVUS_DB_NAME`, `MILVUS_SECURE` | `localhost`, `19530`, - , -, `default`, `false` | Milvus connection (`MILVUS_SECURE=true` means https) |
-| `MILVUS_COLLECTION` | `fda_guidance_embeddings` | Collection to query / upload to |
-| `PLANNER_ALWAYS` | `true` | `false` calls the planner LLM only when a regex check or history suggests it |
-| `MAX_SUBQUERIES` | `3` | Most searches a multi-part question is split into |
-| `MULTI_QUERY_TOP_K` | `12` | Chunks kept when there are several queries (one query keeps 8) |
-| `MIN_RELEVANCE` | `0.35` | Best-chunk similarity below which no answer is attempted |
-| `USE_RERANKING` | `false` | Enable the cross-encoder reranker |
-| `RERANKER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Hugging Face cross-encoder id |
-| `RERANK_CANDIDATES` | `60` | Candidates re-scored per query |
-| `HF_HUB_OFFLINE` | - | Set to `1` once the reranker model is cached, so startup does not contact the Hugging Face Hub |
-
-Behind a TLS-inspecting proxy, point the standard `SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE` variables at your CA bundle; the project does not ship or require one.
-
-**Import order matters:** `rag/__init__.py` imports `rag/settings.py` first, which loads `.env`. `langchain_openai` imports `huggingface_hub`, which reads `HF_HUB_OFFLINE` only once at import, so do not import `langchain_openai` before `rag.settings`.
-
----
-
 ## Docker
 
 The image runs the API only (as the non-root user `appuser`, port 8000). `data/` and `scripts/` are not included, and nothing secret is baked in.
@@ -217,8 +154,6 @@ The image runs the API only (as the non-root user `appuser`, port 8000). `data/`
 ```bash
 docker build -t fda-chatbot .
 ```
-
-On Apple Silicon use `docker buildx build --platform linux/amd64 -t fda-chatbot .` if you will deploy to x86_64 (the Fargate default).
 
 The build installs CPU-only PyTorch (about 210 MB from `download.pytorch.org`, pinned by `TORCH_VERSION`), then `requirements.txt`, then downloads the reranker model from Hugging Face into the image and switches Hugging Face to offline mode, so the container needs no internet for the model at run time. The image is about 2.5 GB, and the first build takes roughly 15 minutes on a slow connection.
 
@@ -236,12 +171,6 @@ docker logs -f fda-chatbot
 ```
 
 Startup takes a few minutes (Milvus connection, PyTorch import, reranker load); wait for `Application startup complete`. Then open http://localhost:8000/api/health and http://localhost:8000/docs. `docker ps` shows `(health: starting)` for up to 5 minutes, then `(healthy)`.
-
-Notes:
-- `--env-file` keeps quotes and trailing spaces that python-dotenv would trim. Keep values in `.env` free of them. (The app trims `HF_HUB_OFFLINE` itself.)
-- Do not pass host file paths from `.env` (for example `SSL_CERT_FILE=C:\...`) into the container. Behind a TLS-inspecting proxy, mount your CA bundle and point both variables at the mounted path: `-v /path/ca.pem:/etc/ssl/custom-ca.pem:ro -e SSL_CERT_FILE=/etc/ssl/custom-ca.pem -e REQUESTS_CA_BUNDLE=/etc/ssl/custom-ca.pem`. On Windows Git Bash, prefix the command with `MSYS_NO_PATHCONV=1`.
-- The container only queries Milvus, so restart it (not rebuild it) after loading more documents.
-
 
 ---
 
@@ -267,8 +196,6 @@ FDA_Guidance_Chatbot/
 │   └── update_collection.py     # Add guidances that are not yet in Milvus
 ├── ui/
 │   └── streamlit_app.py         # Streamlit front end for the API (streamlit run ui/streamlit_app.py)
-├── tests/                       # Unit tests (no network or credentials needed)
-├── .github/workflows/tests.yml  # Runs the tests on every push
 ├── data/                        # Pipeline output (git-ignored, not in the image)
 │   ├── fda_guidance_metadata.json, scrape_failures.csv
 │   ├── documents.pkl            # All chunks (input to `upload_milvus.py`)
@@ -294,18 +221,3 @@ python scripts/update_collection.py --dry-run     # list what is new and stop
 It ingests the new records with the same logic as `ingest_documents.py`, embeds and appends them to the existing collection (Milvus builds the BM25 vectors), and appends the chunks to `documents.pkl` so a later full re-upload keeps them. Other options: `--limit N`, `--collection NAME`, `--docs PATH`.
 
 It only detects **new** records. A guidance whose content changed under the same link, or one FDA has withdrawn, is not updated or removed. Rebuild with `ingest_documents.py` and `upload_milvus.py` for that.
-
----
-
-## Technology Stack
-
-| Component | Technology |
-|---|---|
-| API | FastAPI, Uvicorn |
-| LLM | OpenAI, Azure OpenAI, or AWS Bedrock |
-| Embeddings | `text-embedding-3-large` (3,072 dimensions) via OpenAI or Azure OpenAI |
-| Vector database | Milvus 2.6 compatible: HNSW dense index and BM25 sparse index, `pymilvus` 2.6+ |
-| Reranker | `sentence-transformers` cross-encoder (default MiniLM-L-6) |
-| Text splitting / clients | LangChain (`RecursiveCharacterTextSplitter`, OpenAI clients) |
-| PDF / web extraction | pypdf, requests |
-| Scraping | Selenium and Chrome |
