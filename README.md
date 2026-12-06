@@ -1,5 +1,11 @@
 # FDA Guidance Chatbot
 
+
+
+https://github.com/user-attachments/assets/bdd4fb1a-e461-4330-be4d-e94a10204013
+
+
+
 **RAG chatbot over FDA guidance documents: parent/child chunking, hybrid (semantic + BM25 keyword) search, an optional cross-encoder reranker, an LLM planner that routes questions and extracts filters, and streaming cited answers.**
 
 > This is an independent personal project. It is not affiliated with or endorsed by the U.S. Food and Drug Administration, and its answers are not regulatory advice. Always check the cited FDA document.
